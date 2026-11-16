@@ -67,7 +67,7 @@ Spring Boot Backend
 ## 🌐 Live Links
 - **Frontend** ➜ [on vercel](https://spring-boot-frontend-journal-app.vercel.app/)
 - **Backend** ➜ [on blitz.cloud](https://springboot-journalapp.journal-app.blitz.cloud/)
-- **Swagger UI** ➜ [Explore API Documentation](https://springboot-journalapp-production.up.railway.app/swagger-ui/index.html)
+- **Swagger UI** ➜ [Explore API Documentation](https://springboot-journalapp.journal-app.prod.page/swagger-ui/index.html)
 
 ## 🚀 How to Run Locally
 
