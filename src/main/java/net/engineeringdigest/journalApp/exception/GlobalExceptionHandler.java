@@ -114,25 +114,6 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(status).body(response);
     }
 
-    @ExceptionHandler(GoogleAuthenticationException.class)
-    public ResponseEntity<ErrorDto> handleGoogleAuthenticationException(
-            GoogleAuthenticationException ex,
-            HttpServletRequest request) {
-
-        HttpStatus status = HttpStatus.UNAUTHORIZED;
-
-        ErrorDto response = new ErrorDto(
-                LocalDateTime.now(),
-                status.value(),
-                status.getReasonPhrase(),
-                ex.getMessage(),
-                request.getRequestURI(),
-                Collections.emptyList()
-        );
-
-        return ResponseEntity.status(status).body(response);
-    }
-
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorDto> handleUnexpectedException(
             Exception ex,

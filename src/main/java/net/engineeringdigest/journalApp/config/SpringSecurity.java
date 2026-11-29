@@ -48,6 +48,12 @@ public class SpringSecurity extends WebSecurityConfigurerAdapter {
     @Value("${FRONTEND_URL}")
     private String frontendUrl;
 
+    @Autowired
+    private OAuth2LoginSuccessHandler oauth2LoginSuccessHandler;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     @Override
     protected void configure(HttpSecurity http) throws Exception {
 
@@ -58,7 +64,7 @@ public class SpringSecurity extends WebSecurityConfigurerAdapter {
                 .disable()
 
                 .sessionManagement()
-                .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
                 .and()
 
                 .authorizeRequests()
@@ -68,6 +74,11 @@ public class SpringSecurity extends WebSecurityConfigurerAdapter {
                 .hasRole("ADMIN")
                 .anyRequest()
                 .permitAll()
+                .and()
+
+                // Google OAuth2 / OIDC login
+                .oauth2Login()
+                .successHandler(oauth2LoginSuccessHandler)
                 .and()
 
                 // Spring Security now handles bearer JWT validation.
@@ -82,12 +93,7 @@ public class SpringSecurity extends WebSecurityConfigurerAdapter {
 
         auth
                 .userDetailsService(userDetailsService)
-                .passwordEncoder(passwordEncoder());
-    }
-
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+                .passwordEncoder(passwordEncoder);
     }
 
     @Bean

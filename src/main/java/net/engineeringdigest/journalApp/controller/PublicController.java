@@ -24,6 +24,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import net.engineeringdigest.journalApp.dto.PendingSignup;
+import java.util.Locale;
 
 
 import javax.validation.Valid;
@@ -57,17 +59,54 @@ public class PublicController {
 
 
 
+
     @PostMapping("/signup")
-    public ResponseEntity<String> signUP(@Valid @RequestBody net.engineeringdigest.journalApp.dto.UserDto user) {
-        User newUser = new User();
-        newUser.setUserName(user.getUserName());
-        newUser.setActualName(user.getActualName());
-        newUser.setEmail(user.getEmail());
-        newUser.setPassword(user.getPassword());
-        newUser.setSentimentAnalysis(user.isSentimentAnalysis());
-        userService.saveNewUser(newUser);
-        return new ResponseEntity<>(HttpStatus.OK);
+    public ResponseEntity<?> signUP(
+            @Valid @RequestBody net.engineeringdigest.journalApp.dto.UserDto user) {
+
+        String email = user.getEmail().trim().toLowerCase(Locale.ROOT);
+        String username = user.getUserName().trim();
+
+        // Check existing accounts.
+        if (userService.findByUserName(username) != null) {
+            return ResponseEntity.badRequest()
+                    .body("Username is already registered");
+        }
+
+        if (userService.findByEmail(email) != null) {
+            return ResponseEntity.badRequest()
+                    .body("Email is already registered");
+        }
+
+        // Prepare temporary signup data.
+        PendingSignup pendingSignup = new PendingSignup(
+                username,
+                user.getActualName(),
+                email,
+                passwordEncoder.encode(user.getPassword()),
+                user.isSentimentAnalysis()
+        );
+
+        // Store pending signup in Redis.
+        verificationService.savePendingSignup(pendingSignup);
+
+        try {
+            verificationService.generateAndSendSignupCode(email);
+
+            return ResponseEntity.ok(
+                    "Verification code sent to your email");
+
+        } catch (Exception e) {
+
+            verificationService.deleteSignupVerificationData(email);
+
+            log.error("Failed to initiate signup for email: {}", email, e);
+
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Could not send verification code. Please try again.");
+        }
     }
+
 
 
     @PostMapping("/login")
@@ -187,7 +226,86 @@ public class PublicController {
         return ResponseEntity.ok(response);
     }
 
+    @PostMapping("/signup/verify")
+    public ResponseEntity<?> verifySignup(
+            @RequestBody VerifyRequest request) {
 
+        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+
+        PendingSignup pendingSignup =
+                verificationService.getPendingSignup(email);
+
+        if (pendingSignup == null) {
+            return ResponseEntity.badRequest()
+                    .body("Signup session expired. Please register again.");
+        }
+
+        boolean valid = verificationService.verifySignupCode(
+                email, request.getCode());
+
+        if (!valid) {
+            return ResponseEntity.badRequest()
+                    .body("Invalid or expired verification code");
+        }
+
+        try {
+            userService.createVerifiedUser(pendingSignup);
+
+            verificationService.deleteSignupVerificationData(email);
+
+            return ResponseEntity.ok("Email verified. Account created successfully.");
+
+        } catch (Exception e) {
+
+            verificationService.deleteSignupVerificationData(email);
+
+            log.error("Failed to create verified account for email: {}", email, e);
+
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body("Could not create account. Please register again.");
+        }
+    }
+
+    @PostMapping("/signup/resend-code")
+    public ResponseEntity<?> resendSignupCode(
+            @RequestBody Map<String, String> request) {
+
+        String email = request.get("email");
+
+        if (email == null || email.trim().isEmpty()) {
+            return ResponseEntity.badRequest()
+                    .body("Email is required");
+        }
+
+        email = email.trim().toLowerCase(Locale.ROOT);
+
+        PendingSignup pendingSignup =
+                verificationService.getPendingSignup(email);
+
+        if (pendingSignup == null) {
+            return ResponseEntity.badRequest()
+                    .body("Signup session expired. Please register again.");
+        }
+
+        try {
+            // Refresh the pending signup's five-minute TTL.
+            verificationService.savePendingSignup(pendingSignup);
+
+            verificationService.generateAndSendSignupCode(email);
+
+            return ResponseEntity.ok("Verification code sent again");
+
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(e.getMessage());
+
+        } catch (Exception e) {
+            log.error("Failed to resend signup code", e);
+
+            return ResponseEntity.internalServerError()
+                    .body("Could not resend verification code");
+        }
+    }
 
 }
 

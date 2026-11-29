@@ -3,6 +3,7 @@ package net.engineeringdigest.journalApp.service;
 
 
 import lombok.extern.slf4j.Slf4j;
+import net.engineeringdigest.journalApp.dto.PendingSignup;
 import net.engineeringdigest.journalApp.entities.User;
 import net.engineeringdigest.journalApp.exception.ResourceNotFoundException;
 import net.engineeringdigest.journalApp.repository.UserRepository;
@@ -42,6 +43,36 @@ public class UserService {
         userRepository.save(user);
     }
 
+
+    public void createVerifiedUser(PendingSignup pendingSignup) {
+
+        // Check again because another signup could have
+        // registered the same username or email meanwhile.
+        if (userRepository.existsByUserName(pendingSignup.getUserName())) {
+            throw new IllegalStateException("Username is already registered");
+        }
+
+        if (userRepository.findByEmail(pendingSignup.getEmail()).isPresent()) {
+            throw new IllegalStateException("Email is already registered");
+        }
+
+        User user = new User();
+
+        user.setUserName(pendingSignup.getUserName());
+        user.setActualName(pendingSignup.getActualName());
+        user.setEmail(pendingSignup.getEmail());
+
+        // Already BCrypt-encoded. Do not encode again.
+        user.setPassword(pendingSignup.getPasswordHash());
+
+        user.setSentimentAnalysis(pendingSignup.isSentimentAnalysis());
+        user.setRoles(Arrays.asList("USER"));
+        user.setAuthProvider("LOCAL");
+
+        userRepository.save(user);
+    }
+
+
     public void saveNewAdmin(User user) {
         user.setPassword(passwordEncoder.encode(user.getPassword()));
         user.setRoles(Arrays.asList("USER","ADMIN"));
@@ -64,6 +95,16 @@ public class UserService {
         if (deletedCount == 0) {
             throw new ResourceNotFoundException("User not found");
         }
+    }
+
+    public User findByGoogleSubject(String googleSubject) {
+        return userRepository.findByGoogleSubject(googleSubject)
+                .orElse(null);
+    }
+
+    public void linkGoogleAccount(User user, String googleSubject) {
+        user.setGoogleSubject(googleSubject);
+        userRepository.save(user);
     }
 
     public User findByEmail(String email) {

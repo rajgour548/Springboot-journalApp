@@ -11,6 +11,7 @@ public interface UserRepository extends MongoRepository<User,String> {
     long deleteByUserName(String username);
     Optional<User> findByEmail(String email);
     boolean existsByUserName(String UserName);
+    Optional<User> findByGoogleSubject(String googleSubject);
 
 
 

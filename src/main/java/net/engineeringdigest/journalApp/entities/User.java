@@ -11,26 +11,38 @@ import javax.validation.constraints.Pattern;
 import javax.validation.constraints.Size;
 import java.util.ArrayList;
 import java.util.List;
-@Document(collection="user")
+@Document(collection = "user")
 @Data
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
 public class User {
+
     @Id
     private String id;
-    @Indexed(unique=true)
+
+    @Indexed(unique = true)
     @NonNull
     private String userName;
+
     @NonNull
     private String actualName;
+
     @NonNull
     private String password;
+
     private String authProvider;
-    @Indexed(unique=true)
+
+    @Indexed(unique = true)
     private String email;
+
+    @Indexed(unique = true, sparse = true)
+    private String googleSubject;
+
     private boolean sentimentAnalysis;
+
     @DBRef
     private List<JournalEntry> journalEntries = new ArrayList<>();
+
     private List<String> roles;
 }
