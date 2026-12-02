@@ -33,8 +33,7 @@ public class SwaggerConfig {
                         .scheme("bearer")
                         .bearerFormat("JWT")))
                 .servers(Arrays.asList(
-                        new Server().url("http://localhost:8080/swagger-ui/index.html").description("Local Server"),
-                        new Server().url("https://springboot-journalapp.journal-app.blitz.cloud/swagger-ui/index.html").description("Production Server")))
+                        new Server().url("http://localhost:8080/swagger-ui/index.html").description("Local Server")))
                 .info(new Info()
                         .title("Journal API")
                         .version("1.0.0")
