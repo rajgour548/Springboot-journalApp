@@ -1,10 +1,12 @@
- <div align="center">
+
+
+<div align="center">
 
 # JournalApp — Backend
 
 **A secure, AI-powered journal management backend built with Spring Boot.**
 
-A REST API backend featuring JWT authentication, Google OAuth2, journal management, AI-powered sentiment analysis, and asynchronous weekly reports.
+A REST API backend featuring JWT authentication, Google OAuth2, journal management, AI-powered sentiment analysis, and asynchronous Kafka-based processing.
 
 [![Java](https://img.shields.io/badge/Java-8-orange?logo=openjdk)](https://www.oracle.com/java/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-2.7.16-6DB33F?logo=springboot)](https://spring.io/projects/spring-boot)
@@ -24,9 +26,14 @@ JournalApp is a Spring Boot backend application that provides REST APIs for mana
 
 It supports secure user authentication through JWT and Google OAuth2, user registration with email verification, password recovery, and user-specific journal management.
 
-The application integrates **MongoDB** for persistent storage, **Redis** for temporary verification data, and **Google Gemini** for sentiment analysis.
+The application integrates **MongoDB** for persistent storage, **Redis** for temporary verification data, and **Google Gemini** for sentiment and emotion analysis.
 
-It also demonstrates asynchronous processing through **Spring Scheduling and Apache Kafka**. A scheduled task prepares weekly sentiment reports, publishes report events to Kafka, and a Kafka consumer processes those events to send emails through Brevo.
+It also demonstrates asynchronous processing through **Spring Scheduling, Apache Kafka, and the Transactional Outbox pattern**.
+
+The application includes two independent Kafka workflows:
+
+- **Journal Mood Analysis:** Journal creation triggers asynchronous AI-powered sentiment analysis through Kafka, with an Outbox mechanism to reliably publish events.
+- **Weekly Sentiment Reports:** A scheduled task prepares weekly sentiment reports, publishes report events to Kafka, and a Kafka consumer processes those events to send emails through Brevo.
 
 The backend is designed to work with a separate React frontend application.
 
@@ -41,16 +48,25 @@ flowchart TB
     Controllers[REST Controllers]
     Services[Service Layer]
 
-    Mongo[(MongoDB Atlas<br/>Users & Journal Entries)]
-    Redis[(Redis Cloud<br/>Verification Codes)]
+    Mongo[(MongoDB Atlas<br/>Users, Journal Entries<br/>& Outbox Events)]
+    Redis[(Redis Cloud<br/>Verification Data)]
 
     Gemini[Google Gemini API<br/>Sentiment Analysis]
     Brevo[Brevo Email API]
 
-    Scheduler[Weekly Scheduled Task]
-    KafkaProducer[Kafka Producer]
-    Kafka[(Ntail Kafka<br/>weekly-sentiment-events)]
-    KafkaConsumer[Kafka Consumer]
+    subgraph MoodAnalysis[Journal Mood Analysis Workflow]
+        Outbox[Transactional Outbox]
+        OutboxPublisher[Outbox Publisher]
+        MoodKafka[(journal-mood-analysis-events)]
+        MoodConsumer[Journal Mood Analysis Consumer]
+    end
+
+    subgraph WeeklyReports[Weekly Sentiment Email Workflow]
+        Scheduler[Weekly Scheduled Task]
+        WeeklyProducer[Kafka Producer]
+        WeeklyKafka[(weekly-sentiment-events)]
+        WeeklyConsumer[Weekly Sentiment Email Consumer]
+    end
 
     Client -->|HTTP Requests| Backend
     Backend --> Security
@@ -62,11 +78,19 @@ flowchart TB
     Services --> Gemini
     Services --> Brevo
 
+    Services -->|Save journal and outbox event| Mongo
+    Mongo --> Outbox
+    Outbox --> OutboxPublisher
+    OutboxPublisher --> MoodKafka
+    MoodKafka --> MoodConsumer
+    MoodConsumer --> Mongo
+    MoodConsumer --> Gemini
+
     Scheduler --> Services
-    Scheduler --> KafkaProducer
-    KafkaProducer --> Kafka
-    Kafka --> KafkaConsumer
-    KafkaConsumer --> Brevo
+    Scheduler --> WeeklyProducer
+    WeeklyProducer --> WeeklyKafka
+    WeeklyKafka --> WeeklyConsumer
+    WeeklyConsumer --> Brevo
 ```
 
 ### Components and responsibilities
@@ -77,24 +101,25 @@ flowchart TB
 | Spring Security | Handles authentication and authorization using JWT and Google OAuth2. |
 | Controllers | Handle incoming HTTP requests and return API responses. |
 | Service Layer | Contains business logic, journal operations, and external integrations. |
-| MongoDB Atlas | Persists user information and journal entries. |
+| MongoDB Atlas | Persists user information, journal entries, and Outbox events. |
 | Redis | Stores temporary verification data with expiration and supports verification workflows. |
 | Google Gemini | Analyzes journal content for sentiment and emotion insights. |
 | Brevo | Handles verification, password recovery, and email delivery workflows. |
-| Spring Scheduler | Initiates weekly sentiment report generation. |
-| Kafka Producer | Publishes weekly report events to Kafka. |
-| Kafka Consumer | Processes report events and sends weekly reports through Brevo. |
+| Spring Scheduler | Initiates weekly sentiment report generation and Outbox event publishing. |
+| Transactional Outbox | Stores events alongside journal changes for reliable asynchronous processing. |
+| Kafka Producer | Publishes journal mood analysis and weekly report events to Kafka. |
+| Kafka Consumer | Processes mood analysis events and weekly report events asynchronously. |
 
 ### Data storage and external integrations
 
 | Integration | Purpose |
 |---|---|
-| MongoDB Atlas | Persistent application data storage. |
+| MongoDB Atlas | Persistent application data storage, including journal entries and Outbox events. |
 | Redis Cloud | Temporary verification-code storage and related verification operations. |
 | Google Gemini API | AI-powered sentiment and emotion analysis. |
 | Google OAuth2 | External authentication and login. |
 | Brevo API | Transactional email delivery. |
-| Ntail Kafka | Messaging infrastructure for asynchronous weekly report processing. |
+| Ntail Kafka | Messaging infrastructure for asynchronous journal analysis and weekly report processing. |
 
 ## Technology stack
 
@@ -104,10 +129,10 @@ flowchart TB
 - **Database:** MongoDB Atlas
 - **Caching / temporary storage:** Redis
 - **Messaging:** Apache Kafka (Ntail)
+- **Event reliability:** Transactional Outbox pattern
 - **AI integration:** Google Gemini API
 - **Email service:** Brevo Transactional Email API
 - **Build tool:** Maven
-- **API documentation:** Swagger UI, OpenAPI
 - **Validation:** Bean Validation
 - **Testing:** JUnit, Spring Boot Test
 - **Utilities:** Lombok, JJWT
@@ -147,7 +172,9 @@ The application integrates Google login with Spring Security OAuth2 and uses the
 
 - Passwords are stored using BCrypt hashing.
 - Email verification is supported during registration.
-- Password recovery is handled through email-based verification.
+- Signup processing is handled through a dedicated service.
+- Password recovery is handled through a separate service.
+- Email-based verification includes cooldown and attempt-limit handling.
 - Protected APIs enforce authentication and authorization.
 
 ## API reference
@@ -155,22 +182,6 @@ The application integrates Google login with Spring Security OAuth2 and uses the
 The backend exposes REST endpoints for authentication, user management, journal operations, and AI integration.
 
 The application runs locally on port `8080` by default.
-
-### Swagger UI
-
-Interactive API documentation is available at:
-
-```text
-http://localhost:8080/swagger-ui/index.html
-```
-
-OpenAPI specification:
-
-```text
-http://localhost:8080/v3/api-docs
-```
-
-Swagger UI allows developers to explore available endpoints, inspect request and response formats, and execute API requests.
 
 ### Main API groups
 
@@ -182,11 +193,55 @@ Swagger UI allows developers to explore available endpoints, inspect request and
 | Admin APIs | `/admin` | Administrative operations. |
 | Gemini Test API | `/test/gemini` | Gemini integration testing. |
 
-Refer to Swagger UI for the complete endpoint list, HTTP methods, request parameters, and response formats.
-
 ## Background processing and Kafka
 
-JournalApp uses Spring Scheduling and Apache Kafka to process weekly sentiment reports asynchronously.
+JournalApp uses Spring Scheduling and Apache Kafka to implement two asynchronous processing workflows.
+
+### Journal Mood Analysis workflow
+
+Journal mood analysis is triggered when a new journal entry is created.
+
+The application uses the **Transactional Outbox pattern** to ensure that the journal entry and its corresponding event are stored together before asynchronous processing begins.
+
+```mermaid
+flowchart TD
+    A[Create Journal Entry] --> B[JournalEntryService]
+    B --> C[Save Journal Entry]
+    B --> D[Create Outbox Event]
+    C --> E[(MongoDB)]
+    D --> E
+    E --> F[Outbox Publisher]
+    F --> G[Publish Event to Kafka]
+    G --> H[journal-mood-analysis-events]
+    H --> I[Journal Mood Analysis Consumer]
+    I --> J[Fetch Journal Entry]
+    J --> K[Check Existing Sentiment]
+    K --> L[Google Gemini API]
+    L --> M[Save Sentiment and Emotion Analysis]
+    M --> E
+```
+
+**Workflow:**
+
+1. A journal entry is created through the journal API.
+2. `JournalEntryService` saves the journal entry and creates a corresponding `OutboxEvent`.
+3. Both operations are stored together in MongoDB.
+4. `JournalMoodAnalysisOutboxPublisher` periodically checks for pending Outbox events.
+5. Pending events are published to the `journal-mood-analysis-events` Kafka topic.
+6. Successfully published events are marked as published in the Outbox.
+7. `JournalMoodAnalysisConsumerService` receives the journal ID from Kafka.
+8. The consumer fetches the journal entry and checks whether sentiment analysis already exists.
+9. Google Gemini processes the journal content and generates sentiment and emotion insights.
+10. The analysis results are saved to MongoDB.
+
+**Reliability:**
+
+- The Outbox pattern helps prevent journal creation from succeeding without its corresponding event being persisted.
+- Pending events can be picked up by the publisher in subsequent polling cycles.
+- Duplicate event delivery is possible, so the consumer checks existing analysis to avoid unnecessary repeated processing.
+- Consumer failures are handled through configured retries and a dead-letter topic.
+
+Journal mood analysis is asynchronous for newly created journal entries. Journal updates retain their existing processing behavior.
 
 ### Weekly sentiment report workflow
 
@@ -200,7 +255,7 @@ flowchart TD
     D --> E[Prepare Weekly Report]
     E --> F[Publish Event to Kafka]
     F --> G[weekly-sentiment-events]
-    G --> H[Kafka Consumer]
+    G --> H[Weekly Sentiment Email Consumer]
     H --> I[Send Report through Brevo]
 ```
 
@@ -219,11 +274,15 @@ flowchart TD
 | Configuration | Value |
 |---|---|
 | Kafka provider | Ntail |
-| Topic | `weekly-sentiment-events` |
-| Consumer group | `sentiment-group` |
-| Dead-letter topic | `weekly-sentiment-events.DLT` |
+| Journal mood analysis topic | `journal-mood-analysis-events` |
+| Journal mood analysis dead-letter topic | `journal-mood-analysis-events.DLT` |
+| Weekly report topic | `weekly-sentiment-events` |
+| Weekly report consumer group | `sentiment-group` |
+| Weekly report dead-letter topic | `weekly-sentiment-events.DLT` |
 
-This design separates scheduled report generation from email delivery and demonstrates event-driven asynchronous processing.
+The two workflows use separate publishers, consumers, and Kafka configurations.
+
+The Journal Mood Analysis workflow uses the Transactional Outbox pattern, while the weekly report workflow publishes scheduled report events directly to Kafka.
 
 ## Project structure
 
@@ -255,11 +314,11 @@ src/
 | `controller` | Handles incoming REST API requests. |
 | `service` | Implements application business logic and integrations. |
 | `repository` | Handles database access. |
-| `entities` | Defines persistent application models. |
-| `dto` | Contains data transfer objects. |
+| `entities` | Defines persistent application models, including Outbox events. |
+| `dto` | Contains data transfer objects and Kafka message payloads. |
 | `config` | Contains application and integration configurations. |
 | `exception` | Handles application exceptions. |
-| `scheduler` | Contains scheduled background-processing logic. |
+| `scheduler` | Contains scheduled background-processing and Outbox publishing logic. |
 | `Cache` | Contains cache-related components. |
 | `utils` | Contains reusable utility classes. |
 
@@ -354,16 +413,6 @@ Alternatively, run the main Spring Boot application class directly from IntelliJ
 
 The application uses port `8080` by default.
 
-### 6. Access the API documentation
-
-After successful startup, open:
-
-```text
-http://localhost:8080/swagger-ui/index.html
-```
-
-You can now explore and test the available APIs.
-
 ## Error handling and validation
 
 The application uses centralized exception handling and request validation to provide consistent error responses.
@@ -371,6 +420,8 @@ The application uses centralized exception handling and request validation to pr
 - Custom exceptions are used for application-specific error conditions.
 - Request validation helps reject invalid input.
 - Global exception handling manages application errors.
+- Verification cooldown and related exceptions are handled centrally.
+- Logging is used at important processing and integration failure points to support debugging.
 - API responses communicate the result of requests to the client.
 
 ## Security and configuration notes
@@ -387,9 +438,11 @@ The application uses centralized exception handling and request validation to pr
 
 This repository contains the **JournalApp backend only**.
 
-It includes authentication, user and journal management, email verification, password recovery, AI-powered sentiment analysis, Redis-based temporary storage, and Kafka-based weekly report processing.
+It includes authentication, user and journal management, email verification, password recovery, AI-powered sentiment and emotion analysis, Redis-based temporary storage, and Kafka-based asynchronous processing.
 
-The React frontend is maintained separately. The backend can be run locally using Maven and its APIs can be explored through Swagger UI.
+The backend implements a Transactional Outbox workflow for journal mood analysis and a separate scheduled Kafka workflow for weekly sentiment email reports.
+
+The React frontend is maintained separately. The backend can be run locally using Maven.
 
 ---
 
@@ -398,3 +451,4 @@ The React frontend is maintained separately. The backend can be run locally usin
 **Built to explore Java backend development with Spring Boot, security, databases, AI integration, and event-driven processing.**
 
 </div>
+
