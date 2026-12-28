@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import net.engineeringdigest.journalApp.entities.OutboxEvent;
+import net.engineeringdigest.journalApp.repository.OutboxEventRepository;
 
 
 import java.time.LocalDateTime;
@@ -30,6 +32,9 @@ public class JournalEntryService {
     @Autowired
     private GeminiService geminiService;
 
+    @Autowired
+    private OutboxEventRepository outboxEventRepository;
+
     @Transactional
     public JournalEntry saveEntry(JournalEntryRequest request, String username) {
 
@@ -40,33 +45,18 @@ public class JournalEntryService {
         myentry.setContent(request.getContent());
         myentry.setDate(LocalDateTime.now());
 
-        // Analyze the journal text using Gemini.
-        try {
-            MoodAnalysisDTO analysis =
-                    geminiService.analyzeJournal(
-                            myentry.getTitle() + "\n" + myentry.getContent()
-                    );
-
-            myentry.setSentiment(
-                    net.engineeringdigest.journalApp.Enum.Sentiment
-                            .valueOf(analysis.getSentiment())
-            );
-
-            myentry.setEmotions(analysis.getEmotions());
-
-        } catch (Exception e) {
-            // AI failure should not prevent saving the journal.
-            System.err.println(
-                    "Gemini mood analysis failed: " + e.getMessage()
-            );
-        }
-
-        JournalEntry savedEntry =
-                journalEntryRepository.save(myentry);
+        JournalEntry savedEntry = journalEntryRepository.save(myentry);
 
         user.getJournalEntries().add(savedEntry);
         userService.saveUser(user);
 
+        OutboxEvent outboxEvent = new OutboxEvent();
+        outboxEvent.setEventType("JOURNAL_MOOD_ANALYSIS");
+        outboxEvent.setAggregateId(savedEntry.getId().toString());
+        outboxEvent.setStatus("PENDING");
+        outboxEvent.setCreatedAt(LocalDateTime.now());
+
+        outboxEventRepository.save(outboxEvent);
         return savedEntry;
     }
 

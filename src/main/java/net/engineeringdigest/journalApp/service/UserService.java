@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import net.engineeringdigest.journalApp.repository.JournalEntryRepository;
 
 import java.util.Arrays;
 import java.util.List;
@@ -28,9 +30,14 @@ public class UserService {
     @Autowired
     private BrevoEmailService brevoEmailService;
 
+    @Autowired
+    private VerificationService verificationService;
+
     //instead use slf4j annotation on class//private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
- private static final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    private static final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    @Autowired
+    private JournalEntryRepository journalEntryRepository;
 
     public void saveUser(User user) {
 
@@ -89,12 +96,22 @@ public class UserService {
         return userRepository.findByUserName(username);
     }
 
-    public void  deleteByUserName(String username){
-        long deletedCount = userRepository.deleteByUserName(username);
+    @Transactional
+    public void deleteByUserName(String username) {
 
-        if (deletedCount == 0) {
+        User user = userRepository.findByUserName(username);
+
+        if (user == null) {
             throw new ResourceNotFoundException("User not found");
         }
+
+        if (user.getJournalEntries() != null
+                && !user.getJournalEntries().isEmpty()) {
+
+            journalEntryRepository.deleteAll(user.getJournalEntries());
+        }
+
+        userRepository.delete(user);
     }
 
     public User findByGoogleSubject(String googleSubject) {
@@ -113,6 +130,7 @@ public class UserService {
 
 
     public String recoverUsername(String email) {
+        verificationService.checkForgotUsernameCooldown(email);
         String genericMessage =
                 "If an account exists for this email, you will receive further instructions at this email address within 5 minutes.";
 

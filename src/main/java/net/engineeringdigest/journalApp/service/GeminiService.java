@@ -19,7 +19,7 @@ import java.util.List;
 public class GeminiService {
 
     private static final String API_URL =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";;
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";;
 
     @Value("${gemini.api.key}")
     private String apiKey;

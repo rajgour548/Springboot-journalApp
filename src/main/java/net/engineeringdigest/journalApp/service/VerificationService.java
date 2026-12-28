@@ -2,6 +2,7 @@
 package net.engineeringdigest.journalApp.service;
 
 import net.engineeringdigest.journalApp.dto.PendingSignup;
+import net.engineeringdigest.journalApp.exception.VerificationCooldownException;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
@@ -9,6 +10,8 @@ import java.util.Locale;
 
 @Service
 public class VerificationService {
+    private static final String FORGOT_USERNAME_COOLDOWN_PREFIX =
+            "forgot_username_cooldown_";
 
     private static final String SIGNUP_CODE_PREFIX = "signup_verify_code_";
     private static final String SIGNUP_ATTEMPTS_PREFIX = "signup_verify_attempts_";
@@ -46,8 +49,8 @@ public class VerificationService {
                 cooldownKey, "1", RESEND_COOLDOWN_SECONDS);
 
         if (!reserved) {
-            throw new IllegalStateException(
-                    "Please wait before requesting another verification code.");
+            throw new VerificationCooldownException(
+                    "Please wait for 60s before requesting another verification code.");
         }
 
         String code = String.valueOf(
@@ -112,12 +115,10 @@ public class VerificationService {
 
         boolean reserved = redisService.setIfAbsent(
                 cooldownKey, "1", RESEND_COOLDOWN_SECONDS);
-
         if (!reserved) {
-            throw new IllegalStateException(
-                    "Please wait before requesting another verification code.");
+            throw new VerificationCooldownException(
+                    "Please wait for 60s before requesting another verification code.");
         }
-
         String code = String.valueOf(
                 100000 + secureRandom.nextInt(900000));
 
@@ -188,6 +189,21 @@ public class VerificationService {
         String key = getPendingSignupKey(email);
 
         return redisService.get(key, PendingSignup.class);
+    }
+
+    public void checkForgotUsernameCooldown(String email) {
+        String normalizedEmail = normalizeEmail(email);
+
+        String cooldownKey =
+                FORGOT_USERNAME_COOLDOWN_PREFIX + normalizedEmail;
+
+        boolean reserved = redisService.setIfAbsent(
+                cooldownKey, "1", RESEND_COOLDOWN_SECONDS);
+
+        if (!reserved) {
+            throw new VerificationCooldownException(
+                    "Please wait for 60 seconds before requesting your username again.");
+        }
     }
 
 }
