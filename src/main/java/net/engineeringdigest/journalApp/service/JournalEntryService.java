@@ -41,6 +41,7 @@ public class JournalEntryService {
         User user = getUserOrThrow(username);
 
         JournalEntry myentry = new JournalEntry();
+        user.setSentimentAnalysis(true);
         myentry.setTitle(request.getTitle());
         myentry.setContent(request.getContent());
         myentry.setDate(LocalDateTime.now());
