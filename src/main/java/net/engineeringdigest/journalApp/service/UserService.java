@@ -40,7 +40,6 @@ public class UserService {
     private JournalEntryRepository journalEntryRepository;
 
     public void saveUser(User user) {
-
         userRepository.save(user);
     }
     public void saveNewUser(User user) {

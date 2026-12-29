@@ -9,25 +9,15 @@ import org.bson.types.ObjectId;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
+
 import java.time.LocalDateTime;
 import java.util.List;
 
-@Document(collection="journal_entries")
+@Document(collection = "journal_entries")
 @Data
 @NoArgsConstructor
-/*
-@Getter
-@Setter
-@AllArgsConstructor
-@NoArgsConstructor
-@RequiredArgsConstructor
-@ToString
-@EqualsAndHashCode
-@Slf4j
-@XSlf4j
-*/
-
 public class JournalEntry {
+
     @Id
     @JsonSerialize(using = ToStringSerializer.class)
     private ObjectId id;

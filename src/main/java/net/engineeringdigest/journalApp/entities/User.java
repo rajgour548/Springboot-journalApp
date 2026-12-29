@@ -39,7 +39,7 @@ public class User {
     @Indexed(unique = true, sparse = true)
     private String googleSubject;
 
-    private boolean sentimentAnalysis;
+    private boolean sentimentAnalysis=true;
 
     @DBRef
     private List<JournalEntry> journalEntries = new ArrayList<>();

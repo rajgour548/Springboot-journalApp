@@ -14,5 +14,5 @@ public class PendingSignup {
     private String actualName;
     private String email;
     private String passwordHash;
-    private boolean sentimentAnalysis;
+    private boolean sentimentAnalysis=true;
 }

@@ -114,6 +114,7 @@ public class JournalEntryService {
 
         journalEntryRepository.deleteById(String.valueOf(myId));
     }
+    @Transactional
     public JournalEntry updateEntryById(
             ObjectId id, String username, JournalEntryRequest request) {
 
@@ -144,29 +145,22 @@ public class JournalEntryService {
             oldEntry.setContent(request.getContent());
         }
 
+        // Clear previous mood analysis.
+        oldEntry.setSentiment(null);
+        oldEntry.setEmotions(null);
 
-        try {
-            MoodAnalysisDTO analysis = geminiService.analyzeJournal(
-                    oldEntry.getTitle() + "\n" + oldEntry.getContent()
-            );
+        JournalEntry updatedEntry = journalEntryRepository.save(oldEntry);
 
-            oldEntry.setSentiment(
-                    net.engineeringdigest.journalApp.Enum.Sentiment
-                            .valueOf(analysis.getSentiment())
-            );
+        // Create Outbox event for asynchronous mood analysis.
+        OutboxEvent outboxEvent = new OutboxEvent();
+        outboxEvent.setEventType("JOURNAL_MOOD_ANALYSIS");
+        outboxEvent.setAggregateId(updatedEntry.getId().toString());
+        outboxEvent.setStatus("PENDING");
+        outboxEvent.setCreatedAt(LocalDateTime.now());
 
-            oldEntry.setEmotions(analysis.getEmotions());
+        outboxEventRepository.save(outboxEvent);
 
-        } catch (Exception e) {
-            // Keep the existing analysis if Gemini fails.
-            System.err.println(
-                    "Gemini mood analysis failed during update: "
-                            + e.getMessage()
-            );
-        }
-
-        return journalEntryRepository.save(oldEntry);
-
+        return updatedEntry;
     }
     private User getUserOrThrow(String username) {
         User user = userService.findByUserName(username);

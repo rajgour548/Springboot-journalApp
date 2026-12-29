@@ -30,7 +30,6 @@ public class UserDto {
     protected String password;
     @NotBlank(message = "Email is required")
     @Email(message = "Please enter a valid email address")
-    // Optional: Add stricter regex to disallow disposable/invalid domains
     @Pattern(
             regexp = "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$",
             message = "Invalid email format"
