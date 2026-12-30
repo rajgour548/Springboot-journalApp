@@ -1,14 +1,13 @@
 
 package net.engineeringdigest.journalApp.scheduler;
 
-import net.engineeringdigest.journalApp.Cache.AppCache;
 import net.engineeringdigest.journalApp.Enum.Sentiment;
 import net.engineeringdigest.journalApp.dto.DashboardStatsDTO;
 import net.engineeringdigest.journalApp.dto.WeeklySentimentAnalysisDTO;
 import net.engineeringdigest.journalApp.entities.JournalEntry;
 import net.engineeringdigest.journalApp.entities.WeeklySentimentEmailMessage;
 import net.engineeringdigest.journalApp.entities.User;
-import net.engineeringdigest.journalApp.repository.UserRepositoryImpl;
+import net.engineeringdigest.journalApp.repository.UserRepository;
 import net.engineeringdigest.journalApp.service.DashboardService;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,10 +33,7 @@ public class WeeklySentimentEmailPublisher {
             "weekly-sentiment-events";
 
     @Autowired
-    private AppCache appCache;
-
-    @Autowired
-    private UserRepositoryImpl userRepository;
+    private UserRepository userRepository;
 
     @Autowired
     private DashboardService dashboardService;
@@ -45,10 +41,15 @@ public class WeeklySentimentEmailPublisher {
     @Autowired
     private KafkaTemplate<String, WeeklySentimentEmailMessage> kafkaTemplate;
 
+    private static final String EMAIL_REGEX =
+            "^[a-zA-Z0-9_+&*-]+(?:\\.[a-zA-Z0-9_+&*-]+)*@(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,7}$";
+
     //this is for testing it will run every minute -> @Scheduled(cron = "0 * * * * *")
     @Scheduled(cron = "0 0 9 * * MON")
     public void fetchUsersAndSendSaMail() {
-        List<User> users = userRepository.getUserForSA();
+
+        List<User> users =
+                userRepository.findBySentimentAnalysisTrueAndEmailRegex(EMAIL_REGEX);
 
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime sevenDaysAgo = now.minusDays(7);
@@ -232,10 +233,5 @@ public class WeeklySentimentEmailPublisher {
                     }
             );
         }
-    }
-
-    @Scheduled(cron = "0 0/5 * * * ?")
-    public void clearAppCache() {
-        appCache.init();
     }
 }

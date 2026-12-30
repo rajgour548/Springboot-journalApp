@@ -1,15 +1,14 @@
 
 package net.engineeringdigest.journalApp.service;
 
+
 import net.engineeringdigest.journalApp.dto.JournalEntryRequest;
-import net.engineeringdigest.journalApp.dto.MoodAnalysisDTO;
 import net.engineeringdigest.journalApp.entities.JournalEntry;
 import net.engineeringdigest.journalApp.entities.User;
 import net.engineeringdigest.journalApp.exception.ResourceNotFoundException;
 import net.engineeringdigest.journalApp.repository.JournalEntryRepository;
 import org.bson.types.ObjectId;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import net.engineeringdigest.journalApp.entities.OutboxEvent;
@@ -19,7 +18,7 @@ import net.engineeringdigest.journalApp.repository.OutboxEventRepository;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
+
 
 @Service
 public class JournalEntryService {
@@ -34,6 +33,9 @@ public class JournalEntryService {
 
     @Autowired
     private OutboxEventRepository outboxEventRepository;
+
+    @Autowired
+    private RedisService redisService;
 
     @Transactional
     public JournalEntry saveEntry(JournalEntryRequest request, String username) {
@@ -58,6 +60,8 @@ public class JournalEntryService {
         outboxEvent.setCreatedAt(LocalDateTime.now());
 
         outboxEventRepository.save(outboxEvent);
+
+        redisService.delete("dashboard:" + username);
         return savedEntry;
     }
 
@@ -113,6 +117,7 @@ public class JournalEntryService {
         userService.saveUser(user);
 
         journalEntryRepository.deleteById(String.valueOf(myId));
+        redisService.delete("dashboard:" + username);
     }
     @Transactional
     public JournalEntry updateEntryById(
@@ -159,6 +164,8 @@ public class JournalEntryService {
         outboxEvent.setCreatedAt(LocalDateTime.now());
 
         outboxEventRepository.save(outboxEvent);
+
+        redisService.delete("dashboard:" + username);
 
         return updatedEntry;
     }

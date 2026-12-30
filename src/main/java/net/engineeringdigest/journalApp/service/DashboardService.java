@@ -1,12 +1,12 @@
 
 package net.engineeringdigest.journalApp.service;
 
+import lombok.extern.slf4j.Slf4j;
 import net.engineeringdigest.journalApp.dto.DashboardStatsDTO;
 import net.engineeringdigest.journalApp.entities.JournalEntry;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.List;
@@ -16,16 +16,31 @@ import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.Set;
 
+@Slf4j
 @Service
 public class DashboardService {
 
     private final JournalEntryService journalEntryService;
 
-    public DashboardService(JournalEntryService journalEntryService) {
+    private final RedisService redisService;
+
+    public DashboardService(JournalEntryService journalEntryService,
+                            RedisService redisService) {
         this.journalEntryService = journalEntryService;
+        this.redisService=redisService;
     }
 
     public DashboardStatsDTO getDashboardStats(String username) {
+
+        String cacheKey = "dashboard:" + username;
+
+        DashboardStatsDTO cachedStats =
+                redisService.get(cacheKey, DashboardStatsDTO.class);
+
+        if (cachedStats != null) {
+            return cachedStats;
+        }
+
 
         List<JournalEntry> entries =
                 journalEntryService.getAll(username);
@@ -105,6 +120,8 @@ public class DashboardService {
         stats.setMoodDistribution(moodDistribution);
         stats.setFrequentEmotions(sortedEmotions);
         stats.setCurrentStreak(calculateCurrentStreak(entries));
+
+        redisService.set(cacheKey, stats, 300);
 
         return stats;
     }

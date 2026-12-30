@@ -7,6 +7,7 @@ import net.engineeringdigest.journalApp.dto.MoodAnalysisDTO;
 import net.engineeringdigest.journalApp.entities.JournalEntry;
 import net.engineeringdigest.journalApp.repository.JournalEntryRepository;
 
+import net.engineeringdigest.journalApp.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,12 @@ public class JournalMoodAnalysisConsumerService {
 
     @Autowired
     private JournalEntryRepository journalEntryRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private RedisService redisService;
 
     @KafkaListener(
             topics = "journal-mood-analysis-events",
@@ -48,6 +55,8 @@ public class JournalMoodAnalysisConsumerService {
             entry.setEmotions(analysis.getEmotions());
 
             journalEntryRepository.save(entry);
+            userRepository.findByJournalEntries_Id(entry.getId())
+                    .ifPresent(user -> redisService.delete("dashboard:" + user.getUserName()));
 
         } catch (Exception e) {
             throw e;
