@@ -1,5 +1,3 @@
-
-
 <div align="center">
 
 # JournalApp — Backend
@@ -32,10 +30,20 @@ It also demonstrates asynchronous processing through **Spring Scheduling, Apache
 
 The application includes two independent Kafka workflows:
 
-- **Journal Mood Analysis:** Journal creation triggers asynchronous AI-powered sentiment analysis through Kafka, with an Outbox mechanism to reliably publish events.
+- **Journal Mood Analysis:** Creating or updating an entry triggers asynchronous AI-powered sentiment analysis through Kafka, with an Outbox mechanism to reliably publish events.
 - **Weekly Sentiment Reports:** A scheduled task prepares weekly sentiment reports, publishes report events to Kafka, and a Kafka consumer processes those events to send emails through Brevo.
 
 The backend is designed to work with a separate React frontend application.
+
+## Features
+
+- Sign up with email verification, log in with a username and password, or sign in with Google.
+- Recover a forgotten username or reset a password by email.
+- Create, read, update and delete personal journal entries.
+- Automatic sentiment (positive, neutral or negative) and emotion analysis of new and edited entries.
+- Dashboard with total entries, entries this month, overall mood, mood distribution, frequent emotions and current writing streak.
+- Weekly email report for users with sentiment analysis enabled.
+- Account deletion, which also removes the user's journal entries.
 
 ## Architecture
 
@@ -75,7 +83,6 @@ flowchart TB
 
     Services --> Mongo
     Services --> Redis
-    Services --> Gemini
     Services --> Brevo
 
     Services -->|Save journal and outbox event| Mongo
@@ -102,7 +109,7 @@ flowchart TB
 | Controllers | Handle incoming HTTP requests and return API responses. |
 | Service Layer | Contains business logic, journal operations, and external integrations. |
 | MongoDB Atlas | Persists user information, journal entries, and Outbox events. |
-| Redis | Stores temporary verification data with expiration and supports verification workflows. |
+| Redis | Stores temporary signup and verification data with expiry, and caches dashboard statistics. |
 | Google Gemini | Analyzes journal content for sentiment and emotion insights. |
 | Brevo | Handles verification, password recovery, and email delivery workflows. |
 | Spring Scheduler | Initiates weekly sentiment report generation and Outbox event publishing. |
@@ -115,7 +122,7 @@ flowchart TB
 | Integration | Purpose |
 |---|---|
 | MongoDB Atlas | Persistent application data storage, including journal entries and Outbox events. |
-| Redis Cloud | Temporary verification-code storage and related verification operations. |
+| Redis Cloud | Temporary signup data, verification codes and the dashboard cache. |
 | Google Gemini API | AI-powered sentiment and emotion analysis. |
 | Google OAuth2 | External authentication and login. |
 | Brevo API | Transactional email delivery. |
@@ -127,7 +134,7 @@ flowchart TB
 - **Application framework:** Spring Boot 2.7.16
 - **Security:** Spring Security, JWT, Google OAuth2 / OpenID Connect
 - **Database:** MongoDB Atlas
-- **Caching / temporary storage:** Redis
+- **Caching / temporary storage:** Redis (verification data and dashboard cache)
 - **Messaging:** Apache Kafka (Ntail)
 - **Event reliability:** Transactional Outbox pattern
 - **AI integration:** Google Gemini API
@@ -171,27 +178,86 @@ The application integrates Google login with Spring Security OAuth2 and uses the
 ### Account security
 
 - Passwords are stored using BCrypt hashing.
-- Email verification is supported during registration.
-- Signup processing is handled through a dedicated service.
-- Password recovery is handled through a separate service.
-- Email-based verification includes cooldown and attempt-limit handling.
-- Protected APIs enforce authentication and authorization.
+- Signup passwords need at least 8 characters with uppercase, lowercase, number and special character.
+- Verification codes are 6 digits, single-use and expire after 5 minutes.
+- A new code can be requested after 60 seconds, and a code is invalidated after 5 wrong attempts.
+- Login tokens expire after 1 hour. Password reset tokens expire after 10 minutes and cannot be used to access the API.
+
+## User workflows
+
+### Signup
+
+```mermaid
+flowchart LR
+    A[POST /public/signup] --> B[Pending signup stored in Redis]
+    B --> C[Code emailed through Brevo]
+    C --> D[POST /public/signup/verify]
+    D --> E[Account created in MongoDB]
+```
+
+Use `POST /public/signup/resend-code` to request a new code.
+
+### Password reset
+
+1. `POST /public/send-code` emails a verification code.
+2. `POST /public/verify` checks the code and returns a `resetToken`.
+3. `POST /public/auth/reset-password` sets the new password using that token.
+
+### Google sign-in
+
+1. The frontend opens `/oauth2/authorization/google` in a popup.
+2. The backend accepts only verified Google email addresses.
+3. An existing account with the same email is linked, otherwise a new account is created.
+4. The JournalApp JWT is sent back to the frontend window using `postMessage`, and the popup closes.
 
 ## API reference
 
-The backend exposes REST endpoints for authentication, user management, journal operations, and AI integration.
+The application runs locally on port `8080` by default. With the app running, interactive documentation is at `http://localhost:8080/swagger-ui/index.html`.
 
-The application runs locally on port `8080` by default.
+### Public APIs (no token needed)
 
-### Main API groups
-
-| API Group | Base Path | Purpose |
+| Method | Path | Purpose |
 |---|---|---|
-| Public APIs | `/public` | Registration, login, email verification, and account recovery. |
-| Journal APIs | `/journal` | Journal entry management. |
-| User APIs | `/user` | User profile and dashboard operations. |
-| Admin APIs | `/admin` | Administrative operations. |
-| Gemini Test API | `/test/gemini` | Gemini integration testing. |
+| POST | `/public/signup` | Start registration |
+| POST | `/public/signup/verify` | Verify signup code |
+| POST | `/public/signup/resend-code` | Resend signup code |
+| POST | `/public/login` | Log in and receive a JWT |
+| POST | `/public/forgot-username` | Email the username |
+| POST | `/public/send-code` | Send password reset code |
+| POST | `/public/verify` | Verify reset code |
+| POST | `/public/auth/reset-password` | Set a new password |
+
+### Journal APIs (token required)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/journal` | List your entries |
+| POST | `/journal` | Create an entry |
+| GET | `/journal/id/{myId}` | Get an entry |
+| PUT | `/journal/id/{myId}` | Update an entry |
+| DELETE | `/journal/id/{myId}` | Delete an entry |
+
+### User APIs (token required)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/user/home` | Name, email and greeting |
+| GET | `/user/dashboard` | Journal statistics |
+| PUT | `/user` | Update profile |
+| DELETE | `/user` | Delete account |
+
+## Dashboard caching
+
+```mermaid
+flowchart LR
+    A[GET /user/dashboard] --> B{In Redis?}
+    B -->|Yes| C[Return cached statistics]
+    B -->|No| D[Calculate from journal entries]
+    D --> E[Cache for 5 minutes]
+    E --> C
+```
+
+The cached value is cleared when an entry is created, updated or deleted, and when its mood analysis finishes.
 
 ## Background processing and Kafka
 
@@ -199,9 +265,9 @@ JournalApp uses Spring Scheduling and Apache Kafka to implement two asynchronous
 
 ### Journal Mood Analysis workflow
 
-Journal mood analysis is triggered when a new journal entry is created.
+Journal mood analysis is triggered when a journal entry is created or updated.
 
-The application uses the **Transactional Outbox pattern** to ensure that the journal entry and its corresponding event are stored together before asynchronous processing begins.
+The application uses the **Transactional Outbox pattern** to ensure that the journal entry and its corresponding event are stored before asynchronous processing begins. On update, the previous analysis is cleared and a new event is created.
 
 ```mermaid
 flowchart TD
@@ -226,7 +292,7 @@ flowchart TD
 1. A journal entry is created through the journal API.
 2. `JournalEntryService` saves the journal entry and creates a corresponding `OutboxEvent`.
 3. Both operations are stored together in MongoDB.
-4. `JournalMoodAnalysisOutboxPublisher` periodically checks for pending Outbox events.
+4. `JournalMoodAnalysisOutboxPublisher` checks for pending Outbox events every 5 seconds.
 5. Pending events are published to the `journal-mood-analysis-events` Kafka topic.
 6. Successfully published events are marked as published in the Outbox.
 7. `JournalMoodAnalysisConsumerService` receives the journal ID from Kafka.
@@ -239,9 +305,9 @@ flowchart TD
 - The Outbox pattern helps prevent journal creation from succeeding without its corresponding event being persisted.
 - Pending events can be picked up by the publisher in subsequent polling cycles.
 - Duplicate event delivery is possible, so the consumer checks existing analysis to avoid unnecessary repeated processing.
-- Consumer failures are handled through configured retries and a dead-letter topic.
+- A failed message is retried 3 times (2 seconds apart for mood analysis, 1 second for weekly reports), then sent to a dead-letter topic.
 
-Journal mood analysis is asynchronous for newly created journal entries. Journal updates retain their existing processing behavior.
+The API responds without waiting for Gemini, so sentiment and emotions appear on the entry shortly afterwards.
 
 ### Weekly sentiment report workflow
 
@@ -268,6 +334,8 @@ flowchart TD
 5. The report event is published to Kafka.
 6. The Kafka consumer receives and processes the event.
 7. The report is delivered through the Brevo email API.
+
+The email includes the number of entries analyzed, dominant sentiment, sentiment and emotion distribution, daily mood trend and overall dashboard statistics. Journal content is not included.
 
 ### Kafka configuration
 
@@ -341,13 +409,13 @@ Prepare the following before running the application:
 ### 1. Clone the repository
 
 ```bash
-git clone <YOUR_BACKEND_REPOSITORY_URL>
+git clone https://github.com/rajgour548/Springboot-journalApp.git
 ```
 
 Move into the project directory:
 
 ```bash
-cd <PROJECT_DIRECTORY>
+cd Springboot-journalApp
 ```
 
 ### 2. Configure environment variables
@@ -451,4 +519,3 @@ The React frontend is maintained separately. The backend can be run locally usin
 **Built to explore Java backend development with Spring Boot, security, databases, AI integration, and event-driven processing.**
 
 </div>
-
