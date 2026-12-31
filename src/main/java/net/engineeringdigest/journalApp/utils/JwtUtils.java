@@ -37,6 +37,7 @@ public class JwtUtils {
         return Jwts.builder()
                 .subject(authentication.getName())
                 .claim("roles", roles)
+                .claim("purpose", "access")
                 .issuedAt(new Date(now))
                 .expiration(new Date(now + 1000L * 60 * 60))
                 .signWith(signingKey)
@@ -44,20 +45,21 @@ public class JwtUtils {
     }
 
     // New token generation exclusively for password reset
-    public String generatePasswordResetToken(String username) {
+    public String generatePasswordResetToken(String username,String jti) {
 
         long now = System.currentTimeMillis();
 
         return Jwts.builder()
                 .subject(username)
                 .claim("purpose", "password_reset")
+                .id(jti)
                 .issuedAt(new Date(now))
                 .expiration(new Date(now + 1000L * 60 * 10))
                 .signWith(signingKey)
                 .compact();
     }
 
-    public String validatePasswordResetToken(String token) {
+    public Claims validatePasswordResetToken(String token) {
         try {
             Claims claims = Jwts.parser()
                     .verifyWith(signingKey)
@@ -71,11 +73,15 @@ public class JwtUtils {
                 return null;
             }
 
-            return claims.getSubject();
+            if (claims.getId() == null) {
+                return null;
+            }
+
+            return claims;
 
         } catch (Exception e) {
             // Invalid signature, expired token, malformed token, etc.
             return null;
         }
     }
-}
+    }

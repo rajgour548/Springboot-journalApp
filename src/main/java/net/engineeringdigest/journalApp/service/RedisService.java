@@ -119,4 +119,31 @@ public class RedisService {
                     "Could not verify the code", e);
         }
     }
+    public boolean consumePasswordResetToken(String jti) {
+
+        String key = "password_reset:" + jti;
+
+        String script =
+                "local value = redis.call('GET', KEYS[1]) " +
+                        "if not value then return 0 end " +
+                        "redis.call('DEL', KEYS[1]) " +
+                        "return 1";
+
+        DefaultRedisScript<Long> redisScript =
+                new DefaultRedisScript<>(script, Long.class);
+
+        try {
+            Long result = (Long) redisTemplate.execute(
+                    redisScript,
+                    Collections.singletonList(key)
+            );
+
+            return result != null && result == 1;
+
+        } catch (Exception e) {
+            log.error("Failed to consume password reset token", e);
+            throw new IllegalStateException(
+                    "Could not consume password reset token", e);
+        }
+    }
 }

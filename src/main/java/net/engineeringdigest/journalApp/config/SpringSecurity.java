@@ -19,8 +19,11 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -111,20 +114,27 @@ public class SpringSecurity extends WebSecurityConfigurerAdapter {
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
 
-        decoder.setJwtValidator(jwt -> {
+        OAuth2TokenValidator<Jwt> defaultValidator =
+                JwtValidators.createDefault();
+
+        OAuth2TokenValidator<Jwt> purposeValidator = jwt -> {
 
             Object purpose = jwt.getClaims().get("purpose");
 
-            if ("password_reset".equals(purpose)) {
-                return org.springframework.security.oauth2.core
-                        .OAuth2TokenValidatorResult.failure(
-                                new org.springframework.security.oauth2.core.OAuth2Error(
-                                        "invalid_token"));
+            if (!"access".equals(purpose)) {
+                return OAuth2TokenValidatorResult.failure(
+                        new OAuth2Error("invalid_token"));
             }
 
-            return org.springframework.security.oauth2.core
-                    .OAuth2TokenValidatorResult.success();
-        });
+            return OAuth2TokenValidatorResult.success();
+        };
+
+        decoder.setJwtValidator(
+                new DelegatingOAuth2TokenValidator<>(
+                        defaultValidator,
+                        purposeValidator
+                )
+        );
 
         return decoder;
     }

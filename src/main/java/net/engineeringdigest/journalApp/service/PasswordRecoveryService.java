@@ -8,6 +8,8 @@ import net.engineeringdigest.journalApp.dto.VerifyRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import net.engineeringdigest.journalApp.dto.ResetPasswordRequest;
 import org.springframework.stereotype.Service;
+import io.jsonwebtoken.Claims;
+import java.util.UUID;
 
 @Service
 public class PasswordRecoveryService {
@@ -15,14 +17,17 @@ public class PasswordRecoveryService {
     private final VerificationService verificationService;
     private final JwtUtils jwtUtils;
     private final PasswordEncoder passwordEncoder;
+    private final RedisService redisService;
     public PasswordRecoveryService(UserService userService,
                                    VerificationService verificationService,
                                    JwtUtils jwtUtils,
-                                   PasswordEncoder passwordEncoder) {
+                                   PasswordEncoder passwordEncoder,
+                                   RedisService redisService) {
         this.userService=userService;
         this.verificationService=verificationService;
         this.jwtUtils=jwtUtils;
         this.passwordEncoder=passwordEncoder;
+        this.redisService=redisService;
     }
 
     public String sendVerificationCode(String email) {
@@ -35,13 +40,11 @@ public class PasswordRecoveryService {
 
         User user = userService.findByEmail(email);
 
-        if (user == null) {
-            throw new InvalidRequestException("Email not registered");
+        if (user != null) {
+            verificationService.generateAndSendCode(email);
         }
 
-        verificationService.generateAndSendCode(email);
-
-        return "Code sent";
+        return "If an account exists with this email, a verification code has been sent.";
     }
     public String verifyForgotPasswordCode(VerifyRequest request) {
 
@@ -60,17 +63,26 @@ public class PasswordRecoveryService {
             throw new InvalidRequestException("Invalid or expired code");
         }
 
-        String resetToken =
-                jwtUtils.generatePasswordResetToken(user.getUserName());
+        String jti = UUID.randomUUID().toString();
+
+        String resetToken = jwtUtils.generatePasswordResetToken(
+                user.getUserName(), jti);
+
+        boolean stored = redisService.setIfAbsent(
+                "password_reset:" + jti, "unused", 600);
+
+        if (!stored) {
+            throw new IllegalStateException("Could not generate reset token");
+        }
 
         return resetToken;
     }
     public String resetPassword(ResetPasswordRequest request) {
 
-        String username =
-                jwtUtils.validatePasswordResetToken(request.getResetToken());
+        Claims claims = jwtUtils.validatePasswordResetToken(
+                request.getResetToken());
 
-        if (username == null) {
+        if (claims == null) {
             throw new InvalidRequestException(
                     "Invalid or expired password reset token");
         }
@@ -81,11 +93,21 @@ public class PasswordRecoveryService {
                     "Password must contain at least 8 characters");
         }
 
+        String username = claims.getSubject();
+        String jti = claims.getId();
+
         User user = userService.findByUserName(username);
 
         if (user == null) {
             throw new InvalidRequestException(
                     "Invalid password reset request");
+        }
+
+        boolean consumed = redisService.consumePasswordResetToken(jti);
+
+        if (!consumed) {
+            throw new InvalidRequestException(
+                    "Invalid or already used password reset token");
         }
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
